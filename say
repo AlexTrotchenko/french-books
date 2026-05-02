@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Usage:
+#   ./say "Hello world"                                    # voice design (default voice)
+#   ./say "Hello world" -v "male, low pitch, british accent"
+#   ./say "Hello world" -r ref.wav -t "ref transcript"     # voice cloning
+#   ./say "Hello world" -o custom_output.wav               # custom output path
+#   ./say "Hello world" --play                             # auto-play after generation
+#   ./say "Bonjour le monde" -l French                     # specify language
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+TEXT=""
+INSTRUCT=""
+REF_AUDIO=""
+REF_TEXT=""
+OUTPUT=""
+LANGUAGE=""
+PLAY=false
+EXTRA_ARGS=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -v|--voice)   INSTRUCT="$2"; shift 2 ;;
+    -l|--lang)    LANGUAGE="$2"; shift 2 ;;
+    -r|--ref)     REF_AUDIO="$2"; shift 2 ;;
+    -t|--ref-text) REF_TEXT="$2"; shift 2 ;;
+    -o|--output)  OUTPUT="$2"; shift 2 ;;
+    -p|--play)    PLAY=true; shift ;;
+    -h|--help)
+      cat <<'USAGE'
+say - Generate speech with OmniVoice
+
+Usage:
+  ./say <text>                                         Generate with default voice
+  ./say <text> -v "female, british accent"             Voice design mode
+  ./say <text> -r ref.wav -t "transcript"              Voice cloning mode
+  ./say <text> -o out.wav                              Custom output path
+  ./say <text> -p                                      Auto-play after generation
+  ./say <text> -l French                               Specify language
+
+Options:
+  -v, --voice     Voice style instruction (comma-separated attributes)
+  -l, --lang      Language name (e.g. French, Spanish) or code (e.g. fr, es)
+  -r, --ref       Reference audio for voice cloning
+  -t, --ref-text  Transcript of reference audio
+  -o, --output    Output WAV path (default: output.wav)
+  -p, --play      Play audio after generation
+
+Valid voice attributes (English):
+  Gender:  male, female
+  Age:     child, teenager, young adult, middle-aged, elderly
+  Pitch:   very low pitch, low pitch, moderate pitch, high pitch, very high pitch
+  Accent:  american, australian, british, canadian, chinese, indian,
+           japanese, korean, portuguese, russian accent
+  Style:   whisper
+USAGE
+      exit 0
+      ;;
+    -*)
+      EXTRA_ARGS+=("$1" "$2"); shift 2 ;;
+    *)
+      if [[ -z "$TEXT" ]]; then
+        TEXT="$1"
+      else
+        TEXT="$TEXT $1"
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$TEXT" ]]; then
+  echo "Error: No text provided. Usage: ./say \"Hello world\"" >&2
+  exit 1
+fi
+
+[[ -z "$OUTPUT" ]] && OUTPUT="output.wav"
+
+CMD=(uv run omnivoice-infer --device mps --text "$TEXT" --output "$OUTPUT")
+
+if [[ -n "$REF_AUDIO" ]]; then
+  CMD+=(--ref_audio "$REF_AUDIO")
+  [[ -n "$REF_TEXT" ]] && CMD+=(--ref_text "$REF_TEXT")
+elif [[ -n "$INSTRUCT" ]]; then
+  CMD+=(--instruct "$INSTRUCT")
+elif [[ -z "$LANGUAGE" ]]; then
+  # Only use English voice design when no language is specified
+  CMD+=(--instruct "female, moderate pitch, american accent")
+fi
+
+[[ -n "$LANGUAGE" ]] && CMD+=(--language "$LANGUAGE")
+
+CMD+=("${EXTRA_ARGS[@]}")
+
+echo "Generating: \"$TEXT\""
+"${CMD[@]}"
+
+if [[ "$PLAY" == true ]]; then
+  afplay "$OUTPUT"
+fi
